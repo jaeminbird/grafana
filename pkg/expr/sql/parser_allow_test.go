@@ -83,6 +83,26 @@ func TestAllowQuery(t *testing.T) {
 			err:  nil,
 		},
 		{
+			name: "allow greatest",
+			q:    `SELECT GREATEST(__value__, 0) AS v FROM A`,
+			err:  nil,
+		},
+		{
+			name: "allow concat_ws",
+			q:    `SELECT CONCAT_WS('-', name, 'x') AS v FROM A`,
+			err:  nil,
+		},
+		{
+			name: "allow substr and substring from",
+			q:    `SELECT SUBSTR(name, 1, 2) AS a, SUBSTRING(name FROM 1 FOR 2) AS b FROM A`,
+			err:  nil,
+		},
+		{
+			name: "blocked: SLEEP in SUBSTRING FROM on a literal",
+			q:    `SELECT SUBSTRING('abc' FROM SLEEP(1) FOR 2) AS v`,
+			err:  &ErrorWithCategory{},
+		},
+		{
 			name: "json functions",
 			q:    example_json_functions,
 			err:  nil,

@@ -18,9 +18,10 @@ func AllowQuery(refID, rawSQL string) (bool, error) {
 
 	// walkNodes validates all nodes in the AST against the allowlist.
 	// It supplements sqlparser.Walk to cover fields that upstream walkSubtree
-	// implementations skip. SetOp skips OrderBy/With/Limit, and Select skips
-	// Window, so those subtrees are walked explicitly here. Lock and Into are
-	// handled by rejecting them at the parent Select/SetOp node in allowedNode.
+	// implementations skip. SetOp skips OrderBy/With/Limit, Select skips
+	// Window, and SubstrExpr skips From/To when its string is a literal, so
+	// those subtrees are walked explicitly here. Lock and Into are handled by
+	// rejecting them at the parent Select/SetOp node in allowedNode.
 	var walkNodes func(nodes ...sqlparser.SQLNode) error
 	walkNodes = func(nodes ...sqlparser.SQLNode) error {
 		return sqlparser.Walk(func(node sqlparser.SQLNode) (bool, error) {
@@ -45,6 +46,14 @@ func AllowQuery(refID, rawSQL string) (bool, error) {
 				// Select.walkSubtree skips Window and Lock.
 				if len(v.Window) > 0 {
 					if err := walkNodes(v.Window); err != nil {
+						return false, err
+					}
+				}
+			case *sqlparser.SubstrExpr:
+				// SubstrExpr.walkSubtree returns early when the string is a
+				// literal (Name is nil), skipping From and To.
+				if v.Name == nil {
+					if err := walkNodes(v.From, v.To); err != nil {
 						return false, err
 					}
 				}
@@ -198,6 +207,9 @@ func allowedNode(node sqlparser.SQLNode) (b bool) {
 	case *sqlparser.Subquery:
 		return
 
+	case *sqlparser.SubstrExpr:
+		return
+
 	case sqlparser.TableName, sqlparser.TableExprs, sqlparser.TableIdent:
 		return
 
@@ -229,7 +241,7 @@ func allowedFunction(f *sqlparser.FuncExpr) (b bool) {
 	// Conditional functions
 	case "if", "coalesce", "ifnull", "nullif":
 		return
-	case "least":
+	case "least", "greatest":
 		return
 
 	// Aggregation functions
@@ -271,11 +283,11 @@ func allowedFunction(f *sqlparser.FuncExpr) (b bool) {
 		return
 
 	// String functions
-	case "concat", "length", "char_length":
+	case "concat", "concat_ws", "length", "char_length":
 		return
 	case "lower", "upper":
 		return
-	case "substring", "substring_index":
+	case "substring", "substr", "substring_index":
 		return
 	case "left", "right":
 		return

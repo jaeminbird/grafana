@@ -245,6 +245,29 @@ func TestQueryFramesSampleAggregates(t *testing.T) {
 	require.InDelta(t, 1.6666666666666667, variance, 1e-12)
 }
 
+func TestQueryFramesGreatestConcatWSSubstr(t *testing.T) {
+	input := data.NewFrame("a",
+		data.NewField("name", nil, []string{"alpha"}),
+		data.NewField("v", nil, []float64{1}),
+	)
+	input.RefID = "a"
+
+	db := DB{}
+	qry := `SELECT GREATEST(v, 2) AS g, CONCAT_WS('-', name, 'x') AS c,
+	SUBSTR(name, 1, 2) AS s1, SUBSTRING(name FROM 2 FOR 3) AS s2 FROM a`
+
+	resultFrame, err := db.QueryFrames(t.Context(), &testTracer{}, "b", qry, []*data.Frame{input})
+	require.NoError(t, err)
+	require.Len(t, resultFrame.Fields, 4)
+
+	want := []any{2.0, "alpha-x", "al", "lph"}
+	for i, w := range want {
+		got, ok := resultFrame.Fields[i].ConcreteAt(0)
+		require.True(t, ok)
+		require.EqualValues(t, w, got, resultFrame.Fields[i].Name)
+	}
+}
+
 func TestQueryFramesDateTimeSelect(t *testing.T) {
 	expectedFrame := &data.Frame{
 		RefID: "a",
